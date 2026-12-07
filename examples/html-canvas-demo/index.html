@@ -1,0 +1,928 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>doodledrift × motionmaxxing — 12 Chalkboard Transitions (by Raze24)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Patrick+Hand&display=swap"
+    rel="stylesheet"
+  />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #13222b;
+      color: #e2cc86;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+
+    #stage {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    #controls {
+      position: fixed;
+      left: 50%;
+      bottom: 10px;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      padding: 7px 10px;
+      border-radius: 12px;
+      background: rgba(11, 20, 27, 0.84);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(226, 204, 134, 0.22);
+      font-size: 11px;
+      color: #f1f5f9;
+      z-index: 20;
+      width: min(760px, 96vw);
+    }
+
+    #controls.hidden { display: none; }
+
+    #show-ui-btn {
+      position: fixed;
+      right: 12px;
+      bottom: 12px;
+      z-index: 25;
+      display: none;
+      background: rgba(11, 20, 27, 0.78);
+      color: #e2cc86;
+      border: 1px solid rgba(226, 204, 134, 0.35);
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    body.clean-mode #show-ui-btn { display: block; }
+
+    .ctrl-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      width: 100%;
+    }
+
+    #jump-bar {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 4px;
+      width: 100%;
+    }
+
+    #controls button {
+      background: rgba(255, 255, 255, 0.08);
+      color: #e2e8f0;
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      border-radius: 7px;
+      padding: 3px 7px;
+      cursor: pointer;
+      font-size: 10.5px;
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: background 0.12s ease, border-color 0.12s ease;
+    }
+
+    #controls button:hover { background: rgba(226, 204, 134, 0.18); }
+    #controls button.active {
+      background: rgba(217, 150, 110, 0.28);
+      border-color: #d9966e;
+      color: #fce2cf;
+    }
+
+    #move-badge {
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(226, 204, 134, 0.16);
+      color: #e2cc86;
+      font-weight: 600;
+    }
+
+    #time-readout {
+      font-variant-numeric: tabular-nums;
+      opacity: 0.78;
+      min-width: 78px;
+      text-align: right;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage"></canvas>
+
+  <div id="controls">
+    <div class="ctrl-row">
+      <button id="btn-play">Pause</button>
+      <button id="btn-restart">Restart</button>
+      <button id="btn-boil">10fps Boil: ON</button>
+      <button id="btn-hide">Hide UI</button>
+      <span id="move-badge">Ready</span>
+      <span id="time-readout">0.0s / 36.0s</span>
+    </div>
+    <div id="jump-bar"></div>
+  </div>
+  <button id="show-ui-btn">Show Controls</button>
+
+  <script>
+    // =========================================================================
+    // 1. STRICT 4-COLOR CHALK PALETTE & MOTIONMAXXING MEASURED EASES
+    // =========================================================================
+    const PALETTE = {
+      groundDeep: "#0f1c24",
+      groundMid:  "#172934",
+      yellow:     "#E2CC86",
+      peach:      "#D9966E",
+      blue:       "#8FB5D4",
+      stone:      "#A9A396",
+    };
+    const STICKS = [PALETTE.yellow, PALETTE.peach, PALETTE.blue, PALETTE.stone];
+
+    const clamp01 = (v) => (v <= 0 ? 0 : v >= 1 ? 1 : v);
+    const guard = (f) => (t) => (t <= 0 ? 0 : t >= 1 ? 1 : f(t));
+    const powerOut = (p) => (t) => 1 - Math.pow(1 - t, p);
+    const powerIn = (p) => (t) => Math.pow(t, p);
+    const expoOut = (k) => { const d = 1 - Math.exp(-k); return (t) => (1 - Math.exp(-k * t)) / d; };
+    const snapRamp = (w, tau) => { const n = w * (1 - Math.exp(-1 / tau)) + (1 - w); return (t) => (w * (1 - Math.exp(-t / tau)) + (1 - w) * t) / n; };
+    const snapOver = (A, ta, td) => { const f = (t) => (1 + A * Math.exp(-t / td)) * (1 - Math.exp(-t / ta)); const n = f(1); return (t) => f(t) / n; };
+    const spring = (c, om) => { const f = (t) => 1 - Math.exp(-c * t) * (Math.cos(om * t) + (c / om) * Math.sin(om * t)); const n = f(1); return (t) => f(t) / n; };
+
+    const EASE = {
+      crashIn:    guard(snapOver(2.0, 0.19, 0.218)),
+      popOver:    guard(spring(2.67, 4.36)),
+      snapSettle: guard(snapRamp(0.942, 0.118)),
+      softLand:   guard(expoOut(3.41)),
+      whip:       guard(powerOut(2.52)),
+      glide:      guard(powerOut(1.7)),
+      cruise:     guard((t) => t),
+      accelExit:  guard(powerIn(2.6)),
+      crashOut:   guard(powerIn(3.97)),
+    };
+
+    // Deterministic seeded PRNG for seek-safe 10 fps cel boil
+    function seededRng(seed) {
+      let s = (seed >>> 0) || 1;
+      return () => {
+        s = (s + 0x6d2b79f5) | 0;
+        let r = Math.imul(s ^ (s >>> 15), 1 | s);
+        r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+        return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    // =========================================================================
+    // 2. 12 CHALKBOARD TRANSITION SCENES (3.0s each = 36.0s showcase)
+    // =========================================================================
+    const SCENES = [
+      { id: "t1",  short: "T1 ChalkWipe", label: "T1: Chalk-Dust Brush Erase Wipe", start: 0.0,  end: 3.0 },
+      { id: "t2",  short: "T2 Draw-On",   label: "T2: Syllable Stroke Draw-On + Squiggles", start: 3.0,  end: 6.0 },
+      { id: "t3",  short: "T3 Stomp",     label: "T3: Stomp Stack & Hero Crash-In (crashIn)", start: 6.0,  end: 9.0 },
+      { id: "t4",  short: "T4 Arc+Bolt",  label: "T4: Rainbow Arc Bend + Lightning Split", start: 9.0,  end: 12.0 },
+      { id: "t5",  short: "T5 Sunburst",  label: "T5: Radial Crayon Sunburst & Confetti Puff", start: 12.0, end: 15.0 },
+      { id: "t6",  short: "T6 Comic",     label: "T6: Comic Jagged Speech-Burst (popOver)", start: 15.0, end: 18.0 },
+      { id: "t7",  short: "T7 Eclipse",   label: "T7: Solar Eclipse Portal -> Word-Split Reveal", start: 18.0, end: 21.0 },
+      { id: "t8",  short: "T8 Hearts",    label: "T8: Zoom-Through Tunnel & Beating Hearts", start: 21.0, end: 24.0 },
+      { id: "t9",  short: "T9 3D Warp",   label: "T9: 3D Long-Shadow Warp Text + Speed Lines", start: 24.0, end: 27.0 },
+      { id: "t10", short: "T10 Rings",    label: "T10: Concentric Rotating Rings -> Eye Vortex", start: 27.0, end: 30.0 },
+      { id: "t11", short: "T11 DOO Pop",  label: "T11: Beat-Grid Wireframe / Dashed DOO Pop", start: 30.0, end: 33.0 },
+      { id: "t12", short: "T12 FlagZoom", label: "T12: Emblem Flag Pull-Back to Cosmic Zoom-Out", start: 33.0, end: 36.0 },
+    ];
+    const TOTAL_DURATION = 36.0;
+
+    // =========================================================================
+    // 3. PROCEDURAL CHALK & CRAYON DRAWING PRIMITIVES
+    // =========================================================================
+    const canvas = document.getElementById("stage");
+    const ctx = canvas.getContext("2d");
+    const badge = document.getElementById("move-badge");
+    const readout = document.getElementById("time-readout");
+    const jumpBar = document.getElementById("jump-bar");
+    const controlsEl = document.getElementById("controls");
+    const showUiBtn = document.getElementById("show-ui-btn");
+
+    let boilEnabled = true;
+    let playing = true;
+    let simTime = 0;
+    let lastTs = performance.now();
+
+    function resize() {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      canvas.width = Math.floor(window.innerWidth * dpr);
+      canvas.height = Math.floor(window.innerHeight * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    function chalkLine(x1, y1, x2, y2, color, width, rng, segs = 6, rough = 2.0) {
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      for (let pass = 0; pass < 2; pass++) {
+        ctx.beginPath();
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = pass === 0 ? 0.92 : 0.42;
+        ctx.lineWidth = pass === 0 ? width : width * 0.6;
+        for (let i = 0; i <= segs; i++) {
+          const p = i / segs;
+          const r = (i === 0 || i === segs) ? rough * 0.35 : rough;
+          const px = x1 + (x2 - x1) * p + (rng() - 0.5) * r * 2;
+          const py = y1 + (y2 - y1) * p + (rng() - 0.5) * r * 2;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function chalkCircle(cx, cy, rad, color, width, rng, segs = 28, rough = 2.2) {
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      for (let pass = 0; pass < 2; pass++) {
+        ctx.beginPath();
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = pass === 0 ? 0.92 : 0.42;
+        ctx.lineWidth = pass === 0 ? width : width * 0.6;
+        for (let i = 0; i <= segs; i++) {
+          const a = (i / segs) * Math.PI * 2;
+          const rr = rad + (rng() - 0.5) * rough * 2;
+          const px = cx + Math.cos(a) * rr;
+          const py = cy + Math.sin(a) * rr;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function chalkText(text, x, y, size, color, rng, opts = {}) {
+      const font = opts.script
+        ? `600 ${size}px "Patrick Hand", "Segoe Print", cursive`
+        : `700 ${size}px "Fredoka", "Segoe Print", "Comic Sans MS", cursive`;
+      ctx.save();
+      ctx.font = font;
+      ctx.textAlign = opts.align || "center";
+      ctx.textBaseline = "middle";
+      const jx = (rng() - 0.5) * 2.4;
+      const jy = (rng() - 0.5) * 2.4;
+      const rot = (opts.rot || 0) + (rng() - 0.5) * 0.022;
+      ctx.translate(x + jx, y + jy);
+      ctx.rotate(rot);
+
+      if (opts.dashed) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = Math.max(2, size * 0.055);
+        ctx.setLineDash([size * 0.14, size * 0.1]);
+        ctx.strokeText(text, 0, 0);
+        ctx.setLineDash([]);
+      } else if (opts.wire3d) {
+        const d = size * 0.12;
+        ctx.strokeStyle = PALETTE.stone;
+        ctx.lineWidth = Math.max(1.8, size * 0.045);
+        ctx.strokeText(text, d, d * 0.85);
+        ctx.fillStyle = color;
+        ctx.globalAlpha = 0.25;
+        ctx.fillText(text, 0, 0);
+        ctx.globalAlpha = 0.95;
+        ctx.strokeStyle = color;
+        ctx.strokeText(text, 0, 0);
+      } else {
+        // Multi-pass dry chalk fill + rough offset edge
+        ctx.fillStyle = color;
+        ctx.globalAlpha = 0.92;
+        ctx.fillText(text, 0, 0);
+        ctx.globalAlpha = 0.36;
+        ctx.fillText(text, (rng() - 0.5) * 2.6, (rng() - 0.5) * 2.6);
+      }
+      ctx.restore();
+    }
+
+    function chalkMulticolorWord(word, cx, cy, size, rng, opts = {}) {
+      const font = opts.script
+        ? `600 ${size}px "Patrick Hand", "Segoe Print", cursive`
+        : `700 ${size}px "Fredoka", "Segoe Print", "Comic Sans MS", cursive`;
+      ctx.save();
+      ctx.font = font;
+      const chars = Array.from(word);
+      const widths = chars.map((c) => ctx.measureText(c).width + size * 0.04);
+      const totalW = widths.reduce((a, b) => a + b, 0);
+      const visibleCount = opts.visibleChars == null ? chars.length : opts.visibleChars;
+      let curX = cx - totalW / 2;
+      chars.forEach((ch, idx) => {
+        const w = widths[idx];
+        if (idx < visibleCount && ch !== " ") {
+          const col = STICKS[(idx + (opts.colorShift || 0)) % STICKS.length];
+          const yWave = Math.sin(idx * 1.4) * (size * 0.05);
+          chalkText(ch, curX + w / 2, cy + yWave, size, col, rng, {
+            script: opts.script,
+            rot: ((idx % 3) - 1) * 0.04,
+          });
+        }
+        curX += w;
+      });
+      ctx.restore();
+    }
+
+    function drawSpark(cx, cy, rad, color, rng) {
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + rng() * 0.2;
+        chalkLine(
+          cx + Math.cos(a) * rad * 0.35, cy + Math.sin(a) * rad * 0.35,
+          cx + Math.cos(a) * rad, cy + Math.sin(a) * rad,
+          color, 2.2, rng, 2, 1.0
+        );
+      }
+    }
+
+    function drawChalkboardBg(w, h, t, boilSeed) {
+      const grad = ctx.createRadialGradient(w * 0.5, h * 0.45, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
+      grad.addColorStop(0, PALETTE.groundMid);
+      grad.addColorStop(1, PALETTE.groundDeep);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Deterministic twinkling hand-drawn starfield
+      const starRng = seededRng(104729);
+      const boilRng = seededRng(boilSeed * 31 + 7);
+      for (let i = 0; i < 34; i++) {
+        const sx = (starRng() * w + t * 5 * (i % 2 === 0 ? 1 : -0.6) + w) % w;
+        const sy = starRng() * h;
+        const r = 1.6 + starRng() * 3.2;
+        const col = i % 3 === 0 ? PALETTE.yellow : PALETTE.stone;
+        const jx = (boilRng() - 0.5) * 1.6;
+        const jy = (boilRng() - 0.5) * 1.6;
+        ctx.save();
+        ctx.strokeStyle = col;
+        ctx.fillStyle = col;
+        ctx.globalAlpha = 0.45 + 0.35 * Math.sin(t * 2.2 + i);
+        if (i % 4 === 0) {
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(sx - r + jx, sy + jy); ctx.lineTo(sx + r + jx, sy + jy);
+          ctx.moveTo(sx + jx, sy - r + jy); ctx.lineTo(sx + jx, sy + r + jy);
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.arc(sx + jx, sy + jy, r * 0.45, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+
+    // =========================================================================
+    // 4. RENDERERS FOR ALL 12 CHALKBOARD TRANSITIONS (T1–T12)
+    // =========================================================================
+    function renderScene(sc, local, w, h, rng) {
+      const cx = w * 0.5;
+      const cy = document.body.classList.contains("clean-mode") ? h * 0.5 : h * 0.43;
+      const unit = Math.min(w, h);
+      const dur = sc.end - sc.start;
+
+      if (sc.id === "t1") {
+        // T1: Chalk-Dust Brush Erase Wipe
+        const wipeP = EASE.softLand(clamp01((local - 0.35) / 0.85));
+        // Underlying revealed credit text
+        chalkMulticolorWord("DIRECTED BY", cx, cy - unit * 0.08, unit * 0.085, rng, { colorShift: 2, script: true });
+        chalkMulticolorWord("RAZE24", cx, cy + unit * 0.07, unit * 0.13, rng, { colorShift: 0 });
+        if (wipeP < 0.99) {
+          // Old poster panel being erased diagonally
+          const cutX = w * (-0.15 + wipeP * 1.35);
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(cutX, 0);
+          ctx.lineTo(w, 0);
+          ctx.lineTo(w, h);
+          ctx.lineTo(cutX - w * 0.18, h);
+          ctx.closePath();
+          ctx.fillStyle = "#1d313e";
+          ctx.fill();
+          ctx.clip();
+          chalkCircle(cx, cy - unit * 0.04, unit * 0.16, PALETTE.yellow, 4, rng);
+          chalkText("SOMETHING JUST LIKE THIS", cx, cy + unit * 0.22, unit * 0.055, PALETTE.stone, rng, { script: true });
+          ctx.restore();
+
+          // Chalk-dust flecks along leading brush edge
+          for (let i = 0; i < 42; i++) {
+            const fy = (i / 42) * h;
+            const fx = cutX - (fy / h) * w * 0.18 + (rng() - 0.5) * 48;
+            ctx.fillStyle = STICKS[i % 4];
+            ctx.globalAlpha = 0.72;
+            ctx.fillRect(fx, fy, 4 + rng() * 9, 2 + rng() * 5);
+          }
+          ctx.globalAlpha = 1;
+        }
+      } else if (sc.id === "t2") {
+        // T2: Syllable Stroke Draw-On + Hand-Drawn Squiggles
+        const l1 = "I'VE BEEN READING";
+        const l2 = "BOOKS OF OLD";
+        const c1 = Math.floor(clamp01(local / 0.95) * (l1.length + 1));
+        const c2 = Math.floor(clamp01((local - 0.95) / 0.85) * (l2.length + 1));
+        chalkMulticolorWord(l1, cx, cy - unit * 0.08, unit * 0.095, rng, { visibleChars: c1, script: true, colorShift: 0 });
+        chalkMulticolorWord(l2, cx, cy + unit * 0.09, unit * 0.11, rng, { visibleChars: c2, colorShift: 2 });
+        // Animated wavy squiggles
+        const sqP = EASE.softLand(clamp01((local - 1.35) / 0.65));
+        if (sqP > 0) {
+          const span = unit * 0.42 * sqP;
+          for (let k = 0; k < 2; k++) {
+            const sy = k === 0 ? cy - unit * 0.21 : cy + unit * 0.22;
+            const col = k === 0 ? PALETTE.blue : PALETTE.yellow;
+            let px = cx - span / 2;
+            for (let s = 0; s < 6; s++) {
+              const nx = px + span / 6;
+              const yA = sy + (s % 2 === 0 ? -9 : 9);
+              const yB = sy + (s % 2 === 0 ? 9 : -9);
+              chalkLine(px, yA, nx, yB, col, 3.5, rng, 2, 1.4);
+              px = nx;
+            }
+          }
+        }
+      } else if (sc.id === "t3") {
+        // T3: Stomp Stack & Hero Crash-In (snapSettle + crashIn 1.18 peak)
+        if (local < 1.85) {
+          const p1 = EASE.snapSettle(clamp01(local / 0.28));
+          const p2 = EASE.snapSettle(clamp01((local - 0.42) / 0.26));
+          const p3 = EASE.crashIn(clamp01((local - 0.85) / 0.34));
+          const pull = 1 - EASE.accelExit(clamp01((local - 1.55) / 0.30)) * 0.45;
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.scale(pull, pull);
+          if (local >= 0) chalkText("THE LEGENDS", 0, -unit * 0.16 + (1 - p1) * 30, unit * 0.105, PALETTE.blue, rng);
+          if (local >= 0.42) chalkText("AND THE", 0, (1 - p2) * 24, unit * 0.08, PALETTE.peach, rng);
+          if (local >= 0.85) {
+            chalkText("MYTHS", 0, unit * 0.17, unit * 0.155 * (0.4 + p3 * 0.6), PALETTE.yellow, rng);
+            if (local < 1.25) {
+              drawSpark(-unit * 0.24, unit * 0.15, unit * 0.05, PALETTE.peach, rng);
+              drawSpark(unit * 0.24, unit * 0.15, unit * 0.05, PALETTE.blue, rng);
+            }
+          }
+          ctx.restore();
+        } else {
+          // Giant THIS crashing in over JUST LIKE
+          const cP = EASE.crashIn(clamp01((local - 1.95) / 0.36));
+          chalkText("JUST", cx - unit * 0.14, cy - unit * 0.13, unit * 0.12, PALETTE.stone, rng, { rot: -0.08 });
+          chalkText("LIKE", cx + unit * 0.14, cy + unit * 0.15, unit * 0.12, PALETTE.yellow, rng, { rot: 0.06 });
+          chalkText("THIS", cx, cy, unit * 0.22 * (2.2 - cP * 1.2), PALETTE.peach, rng, { rot: -0.04 });
+          drawSpark(cx - unit * 0.28, cy - unit * 0.02, unit * 0.06, PALETTE.yellow, rng);
+          drawSpark(cx + unit * 0.28, cy + unit * 0.02, unit * 0.06, PALETTE.blue, rng);
+        }
+      } else if (sc.id === "t4") {
+        // T4: Rainbow Arc Bend + Jagged Chalk Lightning Split
+        const word = "HERCULES";
+        const bend = EASE.softLand(clamp01(local / 0.65));
+        const splitP = EASE.snapSettle(clamp01((local - 1.15) / 0.22));
+        const rad = unit * 0.55;
+        const arcSpan = bend * 1.18;
+        const chars = Array.from(word);
+
+        // Concentric yellow ring behind lightning hit
+        if (local >= 1.15) {
+          chalkCircle(cx, cy + unit * 0.04, unit * 0.26 * splitP, PALETTE.yellow, 4.5, rng, 28, 2.6);
+        }
+
+        chars.forEach((ch, idx) => {
+          const u = (idx / (chars.length - 1)) - 0.5; // -0.5 .. 0.5
+          const splitPush = local >= 1.15 ? (idx < 4 ? -1 : 1) * splitP * unit * 0.055 : 0;
+          const angle = u * arcSpan;
+          const ax = cx + Math.sin(angle) * rad * bend + u * unit * 0.58 * (1 - bend) + splitPush;
+          const ay = cy + (rad - Math.cos(angle) * rad) * bend - unit * 0.06;
+          chalkText(ch, ax, ay, unit * 0.115, idx % 2 === 0 ? PALETTE.yellow : PALETTE.peach, rng, { rot: angle });
+        });
+
+        if (local >= 1.45) {
+          chalkText("AND HIS GIFTS", cx, cy + unit * 0.13, unit * 0.072, PALETTE.blue, rng, { script: true });
+        }
+
+        // Jagged chalk lightning crack
+        if (local >= 1.12 && local <= 2.35) {
+          const pts = [
+            [cx + unit * 0.08, 0],
+            [cx + unit * 0.02, cy - unit * 0.22],
+            [cx + unit * 0.07, cy - unit * 0.10],
+            [cx - unit * 0.03, cy + unit * 0.06],
+            [cx + unit * 0.02, cy + unit * 0.16],
+            [cx - unit * 0.12, h],
+          ];
+          for (let i = 0; i < pts.length - 1; i++) {
+            chalkLine(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], PALETTE.blue, 6.5, rng, 3, 2.8);
+          }
+        }
+      } else if (sc.id === "t5") {
+        // T5: Radial Crayon Sunburst Wipe & Confetti Puff
+        if (local < 1.35) {
+          // 56 tapered crayon sunburst rays exploding from center
+          const grow = EASE.crashIn(clamp01(local / 0.45));
+          const clear = EASE.accelExit(clamp01((local - 0.85) / 0.45));
+          const maxR = Math.hypot(w, h) * 0.72 * grow;
+          const innerR = Math.hypot(w, h) * 0.75 * clear;
+          const rays = 52;
+          for (let i = 0; i < rays; i++) {
+            const a = (i / rays) * Math.PI * 2 + (rng() - 0.5) * 0.04;
+            const col = STICKS[i % 4];
+            chalkLine(
+              cx + Math.cos(a) * innerR, cy + Math.sin(a) * innerR,
+              cx + Math.cos(a) * maxR, cy + Math.sin(a) * maxR,
+              col, 9 + rng() * 8, rng, 4, 2.5
+            );
+          }
+        } else {
+          // Confetti paper-strip burst + smoke puff
+          const ep = clamp01((local - 1.35) / 1.45);
+          const puffP = EASE.snapSettle(clamp01((local - 1.35) / 0.35));
+          // Central peach/yellow chalk smoke puff
+          for (let p = 0; p < 7; p++) {
+            const a = (p / 7) * Math.PI * 2;
+            const pr = unit * 0.08 * puffP;
+            ctx.save();
+            ctx.fillStyle = p % 2 === 0 ? PALETTE.yellow : PALETTE.peach;
+            ctx.globalAlpha = Math.max(0, 0.78 - ep * 0.68);
+            ctx.beginPath();
+            ctx.arc(cx + Math.cos(a) * pr * 0.7, cy + Math.sin(a) * pr * 0.5, unit * 0.095 * puffP, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+          // 48 flying rectangular chalk confetti strips
+          const cRng = seededRng(551);
+          for (let i = 0; i < 48; i++) {
+            const a = cRng() * Math.PI * 2;
+            const spd = 0.25 + cRng() * 0.85;
+            const dist = EASE.softLand(ep) * unit * 0.85 * spd;
+            const px = cx + Math.cos(a) * dist;
+            const py = cy + Math.sin(a) * dist;
+            ctx.save();
+            ctx.translate(px, py);
+            ctx.rotate(a + ep * 4 * (i % 2 === 0 ? 1 : -1));
+            ctx.fillStyle = STICKS[i % 4];
+            ctx.globalAlpha = Math.max(0, 1 - ep * 0.7);
+            ctx.fillRect(-10, -3.5, 20, 7);
+            ctx.restore();
+          }
+          chalkMulticolorWord("CONTROL", cx, cy, unit * 0.125, rng, { colorShift: 1 });
+        }
+      } else if (sc.id === "t6") {
+        // T6: Comic Jagged Speech-Burst (popOver 1.08) + Slanted Stamps
+        const burstP = EASE.popOver(clamp01(local / 0.55));
+        const spikes = 30;
+        ctx.save();
+        ctx.beginPath();
+        for (let i = 0; i <= spikes; i++) {
+          const a = (i / spikes) * Math.PI * 2;
+          const isOut = i % 2 === 0;
+          const rx = unit * (isOut ? 0.50 : 0.40) * burstP + (rng() - 0.5) * 8;
+          const ry = unit * (isOut ? 0.22 : 0.16) * burstP + (rng() - 0.5) * 6;
+          const px = cx + Math.cos(a) * rx;
+          const py = cy + Math.sin(a) * ry;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.strokeStyle = PALETTE.blue;
+        ctx.lineWidth = 4.5;
+        ctx.stroke();
+        ctx.restore();
+
+        chalkText("AND", cx - unit * 0.25, cy - unit * 0.19, unit * 0.068, PALETTE.peach, rng, { rot: -0.06 });
+        chalkMulticolorWord("BATMAN", cx, cy, unit * 0.155 * burstP, rng, { colorShift: 0 });
+        if (local >= 0.72) {
+          chalkText("WITH", cx - unit * 0.14, cy + unit * 0.20, unit * 0.078, PALETTE.stone, rng, { rot: -0.28 });
+        }
+        if (local >= 1.05) {
+          chalkText("HIS", cx, cy + unit * 0.22, unit * 0.072, PALETTE.peach, rng, { rot: 0.12 });
+        }
+        if (local >= 1.38) {
+          chalkText("FISTS", cx + unit * 0.18, cy + unit * 0.21, unit * 0.095, PALETTE.blue, rng, { rot: -0.18 });
+        }
+      } else if (sc.id === "t7") {
+        // T7: Solar Eclipse Portal -> Word-Split Reveal
+        if (local < 1.45) {
+          const zoom = 0.22 + EASE.accelExit(clamp01(local / 1.38)) * 3.8;
+          const r = unit * 0.22 * zoom;
+          // Yellow glowing corona ring
+          chalkCircle(cx, cy, r * 1.12, PALETTE.yellow, 14, rng, 34, 4.5);
+          // Dark slate portal core swallowing the screen
+          ctx.fillStyle = PALETTE.groundDeep;
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.fill();
+          if (local < 0.75) {
+            chalkText("ECLIPSE", cx, cy + unit * 0.24, unit * 0.088, PALETTE.stone, rng, { script: true });
+          }
+        } else {
+          // Word-Split Reveal (SUPE | RMAN opens to reveal A SUIT BEFORE)
+          const sp = EASE.whip(clamp01((local - 1.50) / 0.55));
+          const gap = sp * unit * 0.34;
+          chalkText("SUPE", cx - unit * 0.13 - gap, cy, unit * 0.115, PALETTE.peach, rng);
+          chalkText("RMAN", cx + unit * 0.14 + gap, cy, unit * 0.115, PALETTE.peach, rng);
+          if (sp > 0.25) {
+            const rev = EASE.snapSettle(clamp01((local - 1.68) / 0.38));
+            chalkText("A SUIT", cx, cy - unit * 0.06, unit * 0.095 * rev, PALETTE.yellow, rng, { script: true });
+            chalkText("BEFORE", cx, cy + unit * 0.07, unit * 0.095 * rev, PALETTE.blue, rng, { script: true });
+            // Outward chalk action dashes
+            for (let i = 0; i < 6; i++) {
+              const dy = (i - 2.5) * unit * 0.06;
+              chalkLine(cx - gap - unit * 0.26, cy + dy, cx - gap - unit * 0.34, cy + dy * 1.2, PALETTE.yellow, 2.5, rng, 2, 1.2);
+              chalkLine(cx + gap + unit * 0.26, cy + dy, cx + gap + unit * 0.34, cy + dy * 1.2, PALETTE.yellow, 2.5, rng, 2, 1.2);
+            }
+          }
+        }
+      } else if (sc.id === "t8") {
+        // T8: Zoom-Through Tunnel & Concentric Beating Hearts -> KISS
+        const zoomP = clamp01(local / 0.95);
+        // 3 concentric hand-drawn beating chalk hearts
+        const beat = 1 + Math.sin(local * 10) * 0.055;
+        const heartCols = [PALETTE.blue, PALETTE.peach, PALETTE.yellow];
+        heartCols.forEach((col, idx) => {
+          const hs = unit * (0.017 - idx * 0.004) * beat;
+          ctx.save();
+          ctx.translate(cx, cy + unit * 0.02);
+          ctx.beginPath();
+          for (let i = 0; i <= 40; i++) {
+            const a = (i / 40) * Math.PI * 2;
+            const hx = 16 * Math.pow(Math.sin(a), 3) * hs + (rng() - 0.5) * 3;
+            const hy = -(13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) * hs + (rng() - 0.5) * 3;
+            if (i === 0) ctx.moveTo(hx, hy);
+            else ctx.lineTo(hx, hy);
+          }
+          ctx.closePath();
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 4.2;
+          ctx.stroke();
+          ctx.restore();
+        });
+
+        if (local < 0.95) {
+          // Giant SOMEBODY rockets past the camera
+          const scOut = 1.0 + EASE.crashOut(zoomP) * 4.8;
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, 1 - zoomP * 0.9);
+          chalkText("SOMEBODY", cx, cy, unit * 0.14 * scOut, PALETTE.yellow, rng, { rot: -0.05 });
+          ctx.restore();
+          chalkText("I CAN", cx, cy, unit * 0.065, PALETTE.blue, rng, { script: true });
+        } else {
+          const kp = EASE.snapSettle(clamp01((local - 0.95) / 0.35));
+          chalkText("KISS", cx, cy, unit * 0.24 * (0.4 + kp * 0.6), PALETTE.peach, rng, { rot: -0.09 });
+        }
+      } else if (sc.id === "t9") {
+        // T9: 3D Long-Shadow Extruded Warp Text + Radial Hyper-Warp Speed Lines
+        const vpX = w * 0.34, vpY = h * 0.95;
+        // 42 radial hyper-warp speed lines from vanishing point
+        const sRng = seededRng(909);
+        for (let i = 0; i < 42; i++) {
+          const a = -Math.PI + sRng() * Math.PI * 1.15;
+          const phase = (sRng() + local * 1.6) % 1;
+          const r1 = phase * unit * 1.25;
+          const r2 = r1 + unit * (0.14 + sRng() * 0.25);
+          chalkLine(
+            vpX + Math.cos(a) * r1, vpY + Math.sin(a) * r1,
+            vpX + Math.cos(a) * r2, vpY + Math.sin(a) * r2,
+            STICKS[i % 4], 2.2, rng, 2, 1.0
+          );
+        }
+        const phrase = local < 1.35 ? "THE KIND OF" : "PERSON";
+        const subT = local < 1.35 ? local / 1.35 : (local - 1.35) / 1.5;
+        const scWarp = 0.55 + EASE.accelExit(clamp01(subT)) * 0.85;
+        const tx = cx + (subT - 0.4) * unit * 0.15;
+        const ty = cy - unit * 0.05;
+        // 14-layer 3D long-shadow extrusion toward vanishing point
+        for (let d = 14; d >= 1; d--) {
+          const f = d / 14;
+          const ex = tx + (vpX - tx) * f * 0.28;
+          const ey = ty + (vpY - ty) * f * 0.28;
+          chalkText(phrase, ex, ey, unit * 0.125 * scWarp, PALETTE.blue, rng, { rot: -0.14 });
+        }
+        chalkText(phrase, tx, ty, unit * 0.125 * scWarp, PALETTE.peach, rng, { rot: -0.14 });
+      } else if (sc.id === "t10") {
+        // T10: Concentric Rotating Lyric Rings -> Hypnotic Eye Iris Vortex
+        if (local < 1.95) {
+          // Central hatched cratered moon
+          chalkCircle(cx, cy, unit * 0.14, PALETTE.stone, 3.5, rng);
+          chalkCircle(cx - unit * 0.04, cy - unit * 0.03, unit * 0.03, PALETTE.stone, 2, rng, 12, 1.2);
+          chalkCircle(cx + unit * 0.05, cy + unit * 0.04, unit * 0.025, PALETTE.stone, 2, rng, 12, 1.2);
+
+          const phrase = "I WANT SOMETHING JUST LIKE THIS · ";
+          const rings = [
+            { r: unit * 0.23, speed: 0.55, size: unit * 0.048 },
+            { r: unit * 0.34, speed: -0.40, size: unit * 0.062 },
+            { r: unit * 0.46, speed: 0.30, size: unit * 0.078 },
+          ];
+          rings.forEach((rg, rIdx) => {
+            const chars = Array.from(phrase);
+            chars.forEach((ch, ci) => {
+              const a = (ci / chars.length) * Math.PI * 2 + local * rg.speed;
+              const px = cx + Math.cos(a) * rg.r;
+              const py = cy + Math.sin(a) * rg.r;
+              const col = STICKS[(ci + rIdx) % 4];
+              chalkText(ch, px, py, rg.size, col, rng, { rot: a + Math.PI / 2 });
+            });
+          });
+        } else {
+          // Hard cut to Wide Chalk Eye + Spinning Yellow Galaxy Vortex Iris
+          const el = local - 1.95;
+          ctx.save();
+          ctx.strokeStyle = PALETTE.peach;
+          ctx.lineWidth = 6;
+          ctx.beginPath();
+          ctx.moveTo(cx - unit * 0.52, cy);
+          ctx.quadraticCurveTo(cx, cy - unit * 0.34, cx + unit * 0.52, cy);
+          ctx.quadraticCurveTo(cx, cy + unit * 0.34, cx - unit * 0.52, cy);
+          ctx.stroke();
+          ctx.restore();
+          chalkCircle(cx, cy, unit * 0.18, PALETTE.blue, 4, rng);
+          // Spinning spiral vortex inside iris
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(el * 3.8);
+          for (let arm = 0; arm < 5; arm++) {
+            const baseA = (arm / 5) * Math.PI * 2;
+            ctx.beginPath();
+            ctx.strokeStyle = arm % 2 === 0 ? PALETTE.yellow : PALETTE.peach;
+            ctx.lineWidth = 3.2;
+            for (let k = 0; k < 22; k++) {
+              const p = k / 22;
+              const a = baseA + p * 3.8;
+              const r = p * unit * 0.16;
+              const px = Math.cos(a) * r + (rng() - 0.5) * 2;
+              const py = Math.sin(a) * r + (rng() - 0.5) * 2;
+              if (k === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      } else if (sc.id === "t11") {
+        // T11: Beat-Grid Wireframe / Dashed-Outline "DOO" Pop (1-frame hard cuts!)
+        const beatIdx = Math.floor(local / 0.35);
+        const slots = [
+          { x: 0.24, y: 0.28, style: "solid",  col: PALETTE.yellow, rot: -0.14 },
+          { x: 0.52, y: 0.30, style: "dashed", col: PALETTE.blue,   rot: 0.08 },
+          { x: 0.78, y: 0.34, style: "wire3d", col: PALETTE.peach,  rot: -0.06 },
+          { x: 0.30, y: 0.58, style: "wire3d", col: PALETTE.yellow, rot: 0.10 },
+          { x: 0.56, y: 0.60, style: "solid",  col: PALETTE.peach,  rot: -0.10 },
+          { x: 0.78, y: 0.62, style: "dashed", col: PALETTE.yellow, rot: 0.05 },
+        ];
+        const visible = (beatIdx % slots.length) + 1;
+        for (let i = 0; i < visible; i++) {
+          const s = slots[i];
+          const px = w * s.x;
+          const py = h * (document.body.classList.contains("clean-mode") ? s.y : s.y * 0.85);
+          chalkText("DOO", px, py, unit * 0.125, s.col, rng, {
+            rot: s.rot,
+            dashed: s.style === "dashed",
+            wire3d: s.style === "wire3d",
+          });
+          if (i === visible - 1) {
+            drawSpark(px + unit * 0.13, py - unit * 0.06, unit * 0.05, PALETTE.yellow, rng);
+          }
+        }
+      } else if (sc.id === "t12") {
+        // T12: Emblem Flag Pull-Back to Cosmic Zoom-Out
+        const pullP = EASE.accelExit(clamp01((local - 1.15) / 1.75));
+        const camScale = 1.0 - pullP * 0.84;
+
+        // Ringed Saturn appearing in upper right as camera pulls back
+        if (pullP > 0.15) {
+          const satA = clamp01((pullP - 0.15) / 0.4);
+          ctx.save();
+          ctx.globalAlpha = satA;
+          const sx = w * 0.78, sy = h * 0.24;
+          chalkCircle(sx, sy, unit * 0.075, PALETTE.blue, 3.2, rng);
+          ctx.beginPath();
+          ctx.ellipse(sx, sy, unit * 0.15, unit * 0.036, -0.32, 0, Math.PI * 2);
+          ctx.strokeStyle = PALETTE.peach;
+          ctx.lineWidth = 3.5;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        ctx.save();
+        ctx.translate(cx, cy + pullP * unit * 0.08);
+        ctx.scale(camScale, camScale);
+
+        // Little moon underneath the flagpole (visible during pull-back)
+        if (pullP > 0.05) {
+          chalkCircle(0, unit * 0.86, unit * 0.56, PALETTE.stone, 6, rng, 34, 3.2);
+          ctx.save();
+          ctx.fillStyle = PALETTE.stone;
+          ctx.globalAlpha = 0.22;
+          ctx.beginPath();
+          ctx.arc(0, unit * 0.86, unit * 0.56, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Flagpole + Waving Flag Rect
+        const fw = unit * 0.72, fh = unit * 0.44;
+        chalkLine(-fw * 0.54, -fh * 0.56, -fw * 0.54, unit * 0.34, PALETTE.yellow, 6, rng, 6, 2.0);
+        const waveY = Math.sin(local * 5) * 8;
+        chalkLine(-fw * 0.54, -fh * 0.5, fw * 0.52, -fh * 0.5 + waveY, PALETTE.stone, 4, rng, 6, 2.2);
+        chalkLine(-fw * 0.54, fh * 0.5, fw * 0.52, fh * 0.5 + waveY, PALETTE.stone, 4, rng, 6, 2.2);
+        chalkLine(fw * 0.52, -fh * 0.5 + waveY, fw * 0.52, fh * 0.5 + waveY, PALETTE.stone, 4, rng, 4, 2.2);
+
+        // Diamond Superhero Emblem Crest
+        const dPts = [[0, -fh * 0.44], [fw * 0.36, 0], [0, fh * 0.44], [-fw * 0.36, 0]];
+        for (let i = 0; i < 4; i++) {
+          const a = dPts[i], b = dPts[(i + 1) % 4];
+          chalkLine(a[0], a[1], b[0], b[1], PALETTE.yellow, 4.5, rng, 4, 2.0);
+        }
+        chalkText("I WANT", 0, -fh * 0.20, unit * 0.068, PALETTE.peach, rng);
+        chalkText("SOMETHING", 0, 0, unit * 0.088, PALETTE.blue, rng);
+        chalkText("JUST LIKE THIS", 0, fh * 0.19, unit * 0.066, PALETTE.yellow, rng);
+
+        ctx.restore();
+      }
+    }
+
+    // =========================================================================
+    // 5. JUMP CONTROLS & MAIN LOOP
+    // =========================================================================
+    const jumpBtns = [];
+    SCENES.forEach((sc) => {
+      const btn = document.createElement("button");
+      btn.textContent = sc.short;
+      btn.title = sc.label;
+      btn.addEventListener("click", () => {
+        simTime = sc.start;
+        playing = true;
+        btnPlay.textContent = "Pause";
+      });
+      jumpBar.appendChild(btn);
+      jumpBtns.push({ btn, id: sc.id });
+    });
+
+    const btnPlay = document.getElementById("btn-play");
+    const btnRestart = document.getElementById("btn-restart");
+    const btnBoil = document.getElementById("btn-boil");
+    const btnHide = document.getElementById("btn-hide");
+
+    btnPlay.addEventListener("click", () => {
+      playing = !playing;
+      btnPlay.textContent = playing ? "Pause" : "Play";
+    });
+    btnRestart.addEventListener("click", () => {
+      simTime = 0; playing = true; btnPlay.textContent = "Pause";
+    });
+    btnBoil.addEventListener("click", () => {
+      boilEnabled = !boilEnabled;
+      btnBoil.textContent = `10fps Boil: ${boilEnabled ? "ON" : "OFF"}`;
+    });
+    btnHide.addEventListener("click", () => {
+      controlsEl.classList.add("hidden");
+      document.body.classList.add("clean-mode");
+    });
+    showUiBtn.addEventListener("click", () => {
+      controlsEl.classList.remove("hidden");
+      document.body.classList.remove("clean-mode");
+    });
+
+    if (new URLSearchParams(window.location.search).get("clean") === "1") {
+      controlsEl.classList.add("hidden");
+      document.body.classList.add("clean-mode");
+    }
+
+    function tick(now) {
+      const dt = Math.min(0.05, (now - lastTs) / 1000);
+      lastTs = now;
+      if (playing) simTime = (simTime + dt) % TOTAL_DURATION;
+
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      // On-twos / 10fps deterministic boil seed
+      const boilSeed = boilEnabled ? (Math.floor(simTime * 10) % 60) + 1 : 1;
+      const rng = seededRng(boilSeed * 7919);
+
+      drawChalkboardBg(w, h, simTime, boilSeed);
+
+      let active = SCENES[0];
+      for (const sc of SCENES) {
+        if (simTime >= sc.start && simTime < sc.end) { active = sc; break; }
+      }
+
+      renderScene(active, simTime - active.start, w, h, rng);
+
+      jumpBtns.forEach((jb) => jb.btn.classList.toggle("active", jb.id === active.id));
+      badge.textContent = active.label;
+      readout.textContent = `${simTime.toFixed(1)}s / ${TOTAL_DURATION.toFixed(1)}s`;
+      requestAnimationFrame(tick);
+    }
+
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>
